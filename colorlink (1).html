@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>顏色藏寶圖</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            touch-action: none; 
+        }
+        .gradient-background {
+            background: linear-gradient(135deg, #89f7fe 0%, #66a6ff 100%);
+        }
+        .canvas-container {
+            background-color: #f0f9ff;
+        }
+        .color-swatch {
+            transition: all 0.3s ease-in-out;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            flex-shrink: 0;
+        }
+        .current-color {
+            transform: scale(1.25);
+            border: 4px solid #ffffff;
+            box-shadow: 0 0 20px rgba(0,0,0,0.3);
+            z-index: 10;
+        }
+        .arrow {
+            color: #9ca3af;
+            font-weight: bold;
+            align-self: center;
+        }
+        .timer-warning {
+            color: #ef4444;
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.7; transform: scale(1.05); }
+        }
+    </style>
+</head>
+<body class="h-full bg-sky-50 text-gray-800 flex flex-col items-center justify-center p-4">
+
+    <!-- Modal for messages -->
+    <div id="modal" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+        <div class="bg-white p-8 rounded-2xl shadow-xl text-center w-full max-w-sm">
+            <h2 id="modalTitle" class="text-3xl font-bold mb-4"></h2>
+            <p id="modalMessage" class="text-lg mb-6"></p>
+            <button id="modalButton" class="w-full px-6 py-3 bg-blue-500 text-white font-bold rounded-xl shadow-lg hover:bg-blue-600 transition-colors"></button>
+        </div>
+    </div>
+
+    <div class="w-full max-w-2xl text-center mb-2">
+        <h1 class="text-4xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-sky-500 to-indigo-600">顏色藏寶圖</h1>
+        <div class="flex justify-between w-full text-lg font-semibold mt-2 px-2 h-8">
+            <p id="levelInfoText" class="text-indigo-600"></p>
+            <p id="timerText" class="text-gray-700"></p>
+        </div>
+        <p id="levelTitlePrompt" class="text-gray-700 mt-1 text-3xl font-bold h-10"></p>
+    </div>
+    
+    <!-- 顏色順序提示 -->
+    <div id="color-sequence-bar" class="flex justify-center items-center flex-wrap space-x-1 md:space-x-2 my-2 p-3 bg-white/70 rounded-full shadow-inner min-h-[56px]">
+        <!-- 顏色方塊會由JS動態生成 -->
+    </div>
+
+    <!-- 遊戲畫布容器 -->
+    <div class="w-full max-w-2xl aspect-[4/5] rounded-2xl shadow-2xl bg-white border-4 border-blue-300 overflow-hidden canvas-container relative">
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <div class="flex items-center justify-between mt-4 w-full max-w-2xl">
+        <button id="prevButton" class="px-5 py-3 bg-gray-300 text-gray-800 font-bold rounded-xl shadow-lg hover:bg-gray-400 transition-all duration-300 disabled:bg-gray-400 disabled:opacity-50">
+            &lt; 上一關
+        </button>
+
+        <div class="flex items-center justify-center space-x-2">
+            <button id="resetButton" class="px-5 py-3 gradient-background text-white font-bold rounded-xl shadow-lg hover:scale-105 transition-transform duration-300">
+                重新開始
+            </button>
+            <button id="hintButton" class="px-5 py-3 bg-yellow-400 text-yellow-900 font-bold rounded-xl shadow-lg hover:bg-yellow-500 transition-all duration-300">
+                💡 提示
+            </button>
+        </div>
+        
+        <button id="nextButton" class="px-5 py-3 bg-gray-300 text-gray-800 font-bold rounded-xl shadow-lg hover:bg-gray-400 transition-all duration-300 disabled:bg-gray-400 disabled:opacity-50">
+            下一關 &gt;
+        </button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const resetButton = document.getElementById('resetButton');
+        const nextButton = document.getElementById('nextButton');
+        const prevButton = document.getElementById('prevButton');
+        const hintButton = document.getElementById('hintButton'); // New button
+        const levelTitlePrompt = document.getElementById('levelTitlePrompt');
+        const colorSequenceBar = document.getElementById('color-sequence-bar');
+        const levelInfoText = document.getElementById('levelInfoText');
+        const timerText = document.getElementById('timerText');
+        
+        // Modal elements
+        const modal = document.getElementById('modal');
+        const modalTitle = document.getElementById('modalTitle');
+        const modalMessage = document.getElementById('modalMessage');
+        const modalButton = document.getElementById('modalButton');
+        
+        const dotRadius = 15;
+
+        // --- Color Generation System ---
+        const rainbowColors = { red: ['#ef4444', '#f87171', '#dc2626', '#fee2e2'], orange: ['#f97316', '#fb923c', '#ea580c', '#ffedd5'], yellow: ['#eab308', '#facc15', '#ca8a04', '#fef9c3'], green: ['#22c55e', '#4ade80', '#16a34a', '#dcfce7'], blue: ['#3b82f6', '#60a5fa', '#2563eb', '#dbeafe'], indigo: ['#6366f1', '#818cf8', '#4f46e5', '#e0e7ff'], violet: ['#8b5cf6', '#a78bfa', '#7c3aed', '#f3e8ff'] };
+        const colorOrder = ['red', 'orange', 'yellow', 'green', 'blue', 'indigo', 'violet'];
+        function generateLevelColors(levelIndex, numUniqueColors) { let availableColors = JSON.parse(JSON.stringify(rainbowColors)); let sequence = []; const startFamilyIndex = levelIndex % colorOrder.length; let currentFamilyIndex = startFamilyIndex; const startFamilyName = colorOrder[startFamilyIndex]; const startColor = availableColors[startFamilyName].shift(); sequence.push(startColor); for (let i = 1; i < numUniqueColors; i++) { currentFamilyIndex = (currentFamilyIndex + 1) % colorOrder.length; const nextFamilyName = colorOrder[currentFamilyIndex]; let nextColor = availableColors[nextFamilyName].shift(); if (!nextColor) { currentFamilyIndex = (currentFamilyIndex + 1) % colorOrder.length; const fallbackFamilyName = colorOrder[currentFamilyIndex]; nextColor = availableColors[fallbackFamilyName].shift(); } sequence.push(nextColor); } sequence.push(startColor); return sequence; }
+
+        // --- 28 Levels in 4 Tiers ---
+        const difficultyTiers = [
+            { name: '初級', levels: [ { name: '三角形', dots: [ { x: 0.5, y: 0.2 }, { x: 0.8, y: 0.8 }, { x: 0.2, y: 0.8 } ] }, { name: '方形', dots: [ { x: 0.2, y: 0.2 }, { x: 0.8, y: 0.2 }, { x: 0.8, y: 0.8 }, { x: 0.2, y: 0.8 } ] }, { name: '菱形', dots: [ { x: 0.5, y: 0.1 }, { x: 0.9, y: 0.5 }, { x: 0.5, y: 0.9 }, { x: 0.1, y: 0.5 } ] }, { name: '房子', dots: [ { x: 0.2, y: 0.9 }, { x: 0.8, y: 0.9 }, { x: 0.8, y: 0.5 }, { x: 0.5, y: 0.2 }, { x: 0.2, y: 0.5 } ] }, { name: '愛心', dots: [ { x: 0.5, y: 0.3 }, { x: 0.2, y: 0.5 }, { x: 0.5, y: 0.8 }, { x: 0.8, y: 0.5 } ] }, { name: '小魚', dots: [ { x: 0.2, y: 0.5 }, { x: 0.6, y: 0.3 }, { x: 0.8, y: 0.5 }, { x: 0.6, y: 0.7 } ] }, { name: '箭頭', dots: [ { x: 0.2, y: 0.5 }, { x: 0.8, y: 0.2 }, { x: 0.8, y: 0.4 }, { x: 0.5, y: 0.4 }, { x: 0.5, y: 0.6 }, { x: 0.8, y: 0.6 }, { x: 0.8, y: 0.8 } ] } ]},
+            { name: '中級', levels: [ { name: '星星', dots: [ { x: 0.5, y: 0.1 }, { x: 0.8, y: 0.9 }, { x: 0.2, y: 0.4 }, { x: 0.8, y: 0.4 }, { x: 0.2, y: 0.9 } ] }, { name: '火箭', dots: [ { x: 0.5, y: 0.9 }, { x: 0.3, y: 0.7 }, { x: 0.3, y: 0.4 }, { x: 0.5, y: 0.1 }, { x: 0.7, y: 0.4 }, { x: 0.7, y: 0.7 } ] }, { name: '樹', dots: [ { x: 0.5, y: 0.2 }, { x: 0.8, y: 0.6 }, { x: 0.6, y: 0.6 }, { x: 0.6, y: 0.9 }, { x: 0.4, y: 0.9 }, { x: 0.4, y: 0.6 }, { x: 0.2, y: 0.6 } ] }, { name: '小船', dots: [ { x: 0.1, y: 0.7 }, { x: 0.9, y: 0.7 }, { x: 0.7, y: 0.4 }, { x: 0.3, y: 0.4 } ] }, { name: '花朵', dots: [ { x: 0.5, y: 0.5 }, { x: 0.3, y: 0.3 }, { x: 0.5, y: 0.1 }, { x: 0.7, y: 0.3 }, { x: 0.7, y: 0.7 }, { x: 0.5, y: 0.9 }, { x: 0.3, y: 0.7 } ] }, { name: '蝴蝶', dots: [ { x: 0.5, y: 0.5 }, { x: 0.2, y: 0.2 }, { x: 0.4, y: 0.5 }, { x: 0.2, y: 0.8 }, { x: 0.5, y: 0.5 }, { x: 0.8, y: 0.2 }, { x: 0.6, y: 0.5 }, { x: 0.8, y: 0.8 } ] }, { name: '車子', dots: [ { x: 0.2, y: 0.9 }, { x: 0.7, y: 0.9 }, { x: 0.9, y: 0.7 }, { x: 0.8, y: 0.5 }, { x: 0.4, y: 0.5 }, { x: 0.3, y: 0.7 } ] } ]},
+            { name: '高級', levels: [ { name: '飛機', dots: [ { x: 0.2, y: 0.5 }, { x: 0.5, y: 0.3 }, { x: 0.9, y: 0.3 }, { x: 0.7, y: 0.5 }, { x: 0.9, y: 0.7 }, { x: 0.5, y: 0.7 } ] }, { name: '小貓', dots: [ { x: 0.5, y: 0.9 }, { x: 0.2, y: 0.6 }, { x: 0.4, y: 0.2 }, { x: 0.6, y: 0.2 }, { x: 0.8, y: 0.6 } ] }, { name: '吉他', dots: [ { x: 0.5, y: 0.1 }, { x: 0.6, y: 0.4 }, { x: 0.8, y: 0.8 }, { x: 0.5, y: 0.9 }, { x: 0.2, y: 0.8 }, { x: 0.4, y: 0.4 } ] }, { name: '鑰匙', dots: [ { x: 0.2, y: 0.3 }, { x: 0.4, y: 0.1 }, { x: 0.6, y: 0.3 }, { x: 0.4, y: 0.5 }, { x: 0.4, y: 0.9 }, { x: 0.6, y: 0.9 }, { x: 0.6, y: 0.7 }, { x: 0.4, y: 0.7 } ] }, { name: '城堡', dots: [ { x: 0.1, y: 0.9 }, { x: 0.9, y: 0.9 }, { x: 0.9, y: 0.5 }, { x: 0.7, y: 0.5 }, { x: 0.7, y: 0.2 }, { x: 0.5, y: 0.4 }, { x: 0.3, y: 0.2 }, { x: 0.3, y: 0.5 }, { x: 0.1, y: 0.5 } ] }, { name: '小狗', dots: [ { x: 0.2, y: 0.8 }, { x: 0.8, y: 0.8 }, { x: 0.8, y: 0.4 }, { x: 0.6, y: 0.2 }, { x: 0.4, y: 0.2 }, { x: 0.2, y: 0.4 } ] }, { name: '恐龍', dots: [ { x: 0.8, y: 0.8 }, { x: 0.9, y: 0.6 }, { x: 0.6, y: 0.6 }, { x: 0.5, y: 0.2 }, { x: 0.3, y: 0.4 }, { x: 0.1, y: 0.5 }, { x: 0.3, y: 0.8 } ] } ]},
+            { name: '專家', levels: [ { name: '腳踏車', dots: [ { x: 0.8, y: 0.8 }, { x: 0.6, y: 0.5 }, { x: 0.4, y: 0.8 }, { x: 0.2, y: 0.8 }, { x: 0.4, y: 0.5 }, { x: 0.6, y: 0.3 }, { x: 0.7, y: 0.5 } ] }, { name: '貓頭鷹', dots: [ { x: 0.5, y: 0.9 }, { x: 0.2, y: 0.6 }, { x: 0.3, y: 0.2 }, { x: 0.7, y: 0.2 }, { x: 0.8, y: 0.6 } ] }, { name: '海盜船', dots: [ { x: 0.1, y: 0.8 }, { x: 0.9, y: 0.8 }, { x: 0.8, y: 0.6 }, { x: 0.5, y: 0.1 }, { x: 0.5, y: 0.6 }, { x: 0.2, y: 0.6 } ] }, { name: '直升機', dots: [ { x: 0.2, y: 0.8 }, { x: 0.8, y: 0.8 }, { x: 0.9, y: 0.6 }, { x: 0.5, y: 0.6 }, { x: 0.5, y: 0.2 }, { x: 0.4, y: 0.2 }, { x: 0.4, y: 0.6 }, { x: 0.1, y: 0.6 } ] }, { name: '獅子', dots: [ { x: 0.5, y: 0.9 }, { x: 0.2, y: 0.7 }, { x: 0.2, y: 0.2 }, { x: 0.4, y: 0.4 }, { x: 0.6, y: 0.4 }, { x: 0.8, y: 0.2 }, { x: 0.8, y: 0.7 } ] }, { name: '龍', dots: [ { x: 0.1, y: 0.8 }, { x: 0.4, y: 0.9 }, { x: 0.7, y: 0.8 }, { x: 0.9, y: 0.5 }, { x: 0.6, y: 0.4 }, { x: 0.5, y: 0.1 }, { x: 0.4, y: 0.4 }, { x: 0.2, y: 0.3 } ] }, { name: '機器人', dots: [ { x: 0.5, y: 0.1 }, { x: 0.7, y: 0.3 }, { x: 0.6, y: 0.6 }, { x: 0.8, y: 0.9 }, { x: 0.6, y: 0.9 }, { x: 0.5, y: 0.7 }, { x: 0.4, y: 0.9 }, { x: 0.2, y: 0.9 }, { x: 0.4, y: 0.6 }, { x: 0.3, y: 0.3 } ] } ]}
+        ];
+        
+        // --- Game State ---
+        let currentLevel; let currentTierIndex = 0; let currentLevelIndexInTier = 0;
+        let dotsOnCanvas = []; let lines = []; let isDrawing = false;
+        let startDotInfo = null; let currentPos = { x: 0, y: 0 };
+        let currentColorIndex = 0; let isLevelComplete = false;
+        let timerInterval = null; let remainingTime = 0;
+        let isHintActive = false; // New state for hint
+
+        // --- Timer and Modal functions ---
+        function startTimer() { /* ... unchanged ... */ stopTimer(); remainingTime = 30; updateTimerUI(); timerInterval = setInterval(() => { remainingTime--; updateTimerUI(); if (remainingTime <= 0) { levelLost(); } }, 1000); }
+        function stopTimer() { /* ... unchanged ... */ clearInterval(timerInterval); timerInterval = null; }
+        function updateTimerUI() { /* ... unchanged ... */ timerText.textContent = `時間: ${remainingTime}s`; if (remainingTime <= 5) { timerText.classList.add('timer-warning'); } else { timerText.classList.remove('timer-warning'); } }
+        function showModal(title, message, buttonText, onButtonClick) { /* ... unchanged ... */ modalTitle.textContent = title; modalMessage.textContent = message; modalButton.textContent = buttonText; modal.classList.remove('hidden'); modalButton.onclick = () => { modal.classList.add('hidden'); if(onButtonClick) onButtonClick(); }; }
+        function levelLost() { /* ... unchanged ... */ stopTimer(); isLevelComplete = true; showModal('時間到！', '別灰心，再試一次吧！', '重新挑戰', () => { loadLevel(currentTierIndex, currentLevelIndexInTier); }); }
+
+        // --- NEW: Hint Function ---
+        function showHint() {
+            if (isHintActive || isLevelComplete) return; // Don't allow hint if one is active or level is done
+            isHintActive = true;
+            draw(); // Redraw with the hint
+            setTimeout(() => {
+                isHintActive = false;
+                draw(); // Redraw without the hint
+            }, 1000); // Show for 1 second
+        }
+
+        function drawStar(cx, cy, outerRadius, color) { /* ... unchanged ... */ let rot = Math.PI / 2 * 3; let x = cx; let y = cy; const spikes = 5; const innerRadius = outerRadius / 2; ctx.beginPath(); ctx.moveTo(cx, cy - outerRadius); for (let i = 0; i < spikes; i++) { x = cx + Math.cos(rot) * outerRadius; y = cy + Math.sin(rot) * outerRadius; ctx.lineTo(x, y); rot += Math.PI / spikes; x = cx + Math.cos(rot) * innerRadius; y = cy + Math.sin(rot) * innerRadius; ctx.lineTo(x, y); rot += Math.PI / spikes; } ctx.lineTo(cx, cy - outerRadius); ctx.closePath(); ctx.fillStyle = color; ctx.fill(); }
+        function getEventPosition(event) { /* ... unchanged ... */ const rect = canvas.getBoundingClientRect(); let touch = event.touches ? event.touches[0] : event; if (event.changedTouches) touch = event.changedTouches[0]; return { x: touch.clientX - rect.left, y: touch.clientY - rect.top }; }
+        function getDotAtPosition(pos) { /* ... unchanged ... */ return dotsOnCanvas.find(dot => Math.sqrt(Math.pow(dot.x - pos.x, 2) + Math.pow(dot.y - pos.y, 2)) < dotRadius + 10); }
+
+        function handleStart(event) { /* ... unchanged ... */ event.preventDefault(); if (isLevelComplete) return; const pos = getEventPosition(event); const clickedDot = getDotAtPosition(pos); if (!clickedDot) return; const expectedDotInSequence = currentLevel.dots[currentColorIndex]; const container = canvas.parentElement; const expectedX = expectedDotInSequence.x * container.clientWidth; const expectedY = expectedDotInSequence.y * container.clientHeight; if (Math.abs(clickedDot.x - expectedX) < 1 && Math.abs(clickedDot.y - expectedY) < 1) { isDrawing = true; startDotInfo = { x: clickedDot.x, y: clickedDot.y, color: expectedDotInSequence.color }; currentPos = pos; } }
+        function handleMove(event) { /* ... unchanged ... */ if (!isDrawing) return; event.preventDefault(); currentPos = getEventPosition(event); draw(); }
+        function handleEnd(event) { if (!isDrawing) return; event.preventDefault(); const endPos = getEventPosition(event); const endDotOnCanvas = getDotAtPosition(endPos); if (endDotOnCanvas) { const expectedNextDotInSequence = currentLevel.dots[currentColorIndex + 1]; const container = canvas.parentElement; const expectedX = expectedNextDotInSequence.x * container.clientWidth; const expectedY = expectedNextDotInSequence.y * container.clientHeight; if (Math.abs(endDotOnCanvas.x - expectedX) < 1 && Math.abs(endDotOnCanvas.y - expectedY) < 1) { lines.push({ start: startDotInfo, end: { x: endDotOnCanvas.x, y: endDotOnCanvas.y, color: expectedNextDotInSequence.color } }); currentColorIndex++; updateColorBar(); if (currentColorIndex >= currentLevel.dots.length - 1) { isLevelComplete = true; stopTimer(); levelTitlePrompt.innerHTML = `太棒了！你畫出了「<span class="text-orange-500">${currentLevel.name}</span>」！`; } } } isDrawing = false; startDotInfo = null; draw(); }
+        
+        function updateColorBar() { /* ... unchanged ... */ colorSequenceBar.innerHTML = ''; const dotsToDisplay = currentLevel.dots; dotsToDisplay.forEach((dot, index) => { const swatch = document.createElement('div'); swatch.className = 'color-swatch w-8 h-8 rounded-full'; swatch.style.backgroundColor = dot.color; if(index < currentColorIndex) { swatch.style.opacity = '0.3'; } if (index === currentColorIndex) { swatch.classList.add('current-color'); } colorSequenceBar.appendChild(swatch); if (index < dotsToDisplay.length - 1) { const arrow = document.createElement('div'); arrow.className = 'arrow text-xl'; arrow.textContent = '→'; if (index < currentColorIndex) { arrow.style.opacity = '0.3'; } colorSequenceBar.appendChild(arrow); } }); }
+        
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // NEW: Draw hint lines if active
+            if (isHintActive) {
+                for (let i = 0; i < currentLevel.dots.length - 1; i++) {
+                    const start = currentLevel.dots[i];
+                    const end = currentLevel.dots[i + 1];
+                    const container = canvas.parentElement;
+                    const startX = start.x * container.clientWidth;
+                    const startY = start.y * container.clientHeight;
+                    const endX = end.x * container.clientWidth;
+                    const endY = end.y * container.clientHeight;
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(startX, startY);
+                    ctx.lineTo(endX, endY);
+                    ctx.strokeStyle = 'rgba(156, 163, 175, 0.5)'; // Semi-transparent gray
+                    ctx.lineWidth = 10;
+                    ctx.lineCap = 'round';
+                    ctx.stroke();
+                }
+            }
+
+            lines.forEach(line => { const gradient = ctx.createLinearGradient(line.start.x, line.start.y, line.end.x, line.end.y); gradient.addColorStop(0, line.start.color); gradient.addColorStop(1, line.end.color); ctx.beginPath(); ctx.moveTo(line.start.x, line.start.y); ctx.lineTo(line.end.x, line.end.y); ctx.strokeStyle = gradient; ctx.lineWidth = 10; ctx.lineCap = 'round'; ctx.stroke(); });
+            if (isDrawing && startDotInfo) { ctx.beginPath(); ctx.moveTo(startDotInfo.x, startDotInfo.y); ctx.lineTo(currentPos.x, currentPos.y); ctx.strokeStyle = startDotInfo.color; ctx.lineWidth = 10; ctx.lineCap = 'round'; ctx.stroke(); }
+            dotsOnCanvas.forEach(dot => { ctx.beginPath(); ctx.arc(dot.x, dot.y, dotRadius, 0, Math.PI * 2); ctx.fillStyle = dot.color; ctx.fill(); });
+            if (!isLevelComplete && dotsOnCanvas.length > 0) { const startDotData = currentLevel.dots[0]; const container = canvas.parentElement; const startDotX = startDotData.x * container.clientWidth; const startDotY = startDotData.y * container.clientHeight; drawStar(startDotX, startDotY, dotRadius * 0.6, '#ffffff'); }
+            if (isLevelComplete && remainingTime > 0) { ctx.fillStyle = 'rgba(255, 255, 255, 0.7)'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.fillStyle = '#1e3a8a'; ctx.font = `bold 48px 'Noto Sans TC'`; ctx.textAlign = 'center'; ctx.fillText('完成！', canvas.width / (window.devicePixelRatio*2), canvas.height / (window.devicePixelRatio*2)); }
+        }
+        
+        function loadLevel(tierIdx, levelIdxInTier) { /* ... unchanged ... */ currentTierIndex = tierIdx; currentLevelIndexInTier = levelIdxInTier; const tier = difficultyTiers[currentTierIndex]; const structure = JSON.parse(JSON.stringify(tier.levels[currentLevelIndexInTier])); const globalLevelIndex = difficultyTiers.slice(0, tierIdx).reduce((acc, t) => acc + t.levels.length, 0) + levelIdxInTier; const colors = generateLevelColors(globalLevelIndex, structure.dots.length); structure.dots.push(structure.dots[0]); structure.dots.forEach((dot, i) => { dot.color = colors[i]; }); currentLevel = structure; levelTitlePrompt.innerHTML = `來畫一個「<span class="text-orange-500">${currentLevel.name}</span>」吧！`; levelInfoText.textContent = `等級: ${tier.name} (${currentLevelIndexInTier + 1}/${tier.levels.length})`; lines = []; dotsOnCanvas = []; currentColorIndex = 0; isLevelComplete = false; const container = canvas.parentElement; const dpr = window.devicePixelRatio || 1; canvas.width = container.clientWidth * dpr; canvas.height = container.clientHeight * dpr; ctx.scale(dpr, dpr); canvas.style.width = `${container.clientWidth}px`; canvas.style.height = `${container.clientHeight}px`; dotsOnCanvas = []; const uniqueCoordinates = new Set(); currentLevel.dots.slice(0, -1).forEach(dotData => { const coordString = `${dotData.x},${dotData.y}`; if (!uniqueCoordinates.has(coordString)) { dotsOnCanvas.push({ x: dotData.x * container.clientWidth, y: dotData.y * container.clientHeight, color: dotData.color }); uniqueCoordinates.add(coordString); } }); prevButton.disabled = (currentTierIndex === 0 && currentLevelIndexInTier === 0); nextButton.disabled = (currentTierIndex === difficultyTiers.length - 1 && currentLevelIndexInTier === tier.levels.length - 1); updateColorBar(); startTimer(); draw(); }
+        function navigateLevel(direction) { /* ... unchanged ... */ let nextTier = currentTierIndex; let nextLevelInTier = currentLevelIndexInTier + direction; if (nextLevelInTier < 0) { nextTier--; if (nextTier >= 0) { nextLevelInTier = difficultyTiers[nextTier].levels.length - 1; } else { return; } } else if (nextLevelInTier >= difficultyTiers[nextTier].levels.length) { nextTier++; if (nextTier < difficultyTiers.length) { nextLevelInTier = 0; } else { return; } } loadLevel(nextTier, nextLevelInTier); }
+
+        resetButton.addEventListener('click', () => loadLevel(currentTierIndex, currentLevelIndexInTier));
+        nextButton.addEventListener('click', () => navigateLevel(1));
+        prevButton.addEventListener('click', () => navigateLevel(-1));
+        hintButton.addEventListener('click', showHint); // New listener
+
+        canvas.addEventListener('mousedown', handleStart); canvas.addEventListener('mousemove', handleMove);
+        canvas.addEventListener('mouseup', handleEnd); canvas.addEventListener('mouseleave', handleEnd);
+        canvas.addEventListener('touchstart', handleStart, { passive: false }); canvas.addEventListener('touchmove', handleMove, { passive: false });
+        canvas.addEventListener('touchend', handleEnd); canvas.addEventListener('touchcancel', handleEnd);
+        
+        window.addEventListener('resize', () => loadLevel(currentTierIndex, currentLevelIndexInTier));
+        loadLevel(0, 0);
+    </script>
+</body>
+</html>
+
